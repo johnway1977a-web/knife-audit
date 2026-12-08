@@ -30,7 +30,7 @@ function getPilotReviewAudit(id) {
   }
   return {
     id,
-    submitted: Utilities.formatDate(new Date(row[1]), 'America/Edmonton', 'yyyy-MM-dd HH:mm z'),
+    submitted: auditTimestampLabel_(new Date(row[1])),
     auditor: row[4],
     status: row[6],
     comments: row[7],
@@ -99,7 +99,7 @@ function buildPilotPdf_(audit, verifier, signedAt, signature) {
   const rows = audit.boxes.map(box => '<tr>' +
     [box.box, box.status, ...box.qty, ...box.checks, box.note].map(value =>
       '<td>' + escape(value) + '</td>').join('') + '</tr>').join('');
-  const date = Utilities.formatDate(signedAt, 'America/Edmonton', 'yyyy-MM-dd HH:mm z');
+  const date = auditTimestampLabel_(signedAt);
   const markup = '<html><head><meta charset="utf-8"><style>@page{size:letter;margin:36pt}' +
     'body{font:10pt Arial;color:#172539}h1{font-size:19pt}table{border-collapse:collapse;width:100%}' +
     'td,th{border:1px solid #b8c4d1;padding:4px;text-align:left}img{width:240px;height:auto}</style></head>' +
