@@ -3,15 +3,23 @@ function configurePilotReviewDatabase() {
   testDatabase();
   PropertiesService.getScriptProperties().setProperty(
     'PILOT_REVIEW_DATABASE_ID', SpreadsheetApp.getActiveSpreadsheet().getId());
+  const settings = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Settings').getDataRange().getDisplayValues();
+  const recipient = settings.filter(row => row[0] === 'PILOT_EMAIL_TO');
+  if (recipient.length !== 1 || !/^[^\s,;@]+@[^\s,;@]+\.[^\s,;@]+$/.test(recipient[0][1].trim())) {
+    throw new Error('Configure a single private pilot recipient first.');
+  }
+  PropertiesService.getScriptProperties().setProperty('PILOT_REVIEW_EMAIL_TO', recipient[0][1].trim());
 }
 
-function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Review').setTitle('YYC Knife Audit Review');
+function doGet(event) {
+  const form = event && event.parameter.page === 'audit';
+  return HtmlService.createHtmlOutputFromFile(form ? 'PilotForm' : 'Review')
+    .setTitle(form ? 'YYC Knife Audit Pilot' : 'YYC Knife Audit Review');
 }
 
 function getPilotReviewAudit(id) {
   const unavailable = () => new Error('Audit unavailable.');
-  if (id !== 'TEST-KA-0001' || !Session.getActiveUser().getEmail()) throw unavailable();
+  if (!isPilotAuditId_(id) || !Session.getActiveUser().getEmail()) throw unavailable();
   const database = PropertiesService.getScriptProperties().getProperty('PILOT_REVIEW_DATABASE_ID');
   if (!database) throw unavailable();
   const ss = SpreadsheetApp.openById(database);
@@ -39,7 +47,7 @@ function getPilotReviewAudit(id) {
 }
 
 function completePilotAudit(id, signature) {
-  if (id !== 'TEST-KA-0001' || typeof signature !== 'string' ||
+  if (!isPilotAuditId_(id) || typeof signature !== 'string' ||
       signature.length > 150000 || !/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(signature)) {
     throw new Error('Draw a signature for the pilot audit first.');
   }
@@ -112,4 +120,48 @@ function buildPilotPdf_(audit, verifier, signedAt, signature) {
     '<img alt="Verifier signature" src="' + signature + '"></body></html>';
   return Utilities.newBlob(markup, 'text/html', audit.id + '.html')
     .getAs(MimeType.PDF).setName(audit.id + '.pdf');
+}
+
+
+function isPilotAuditId_(id) {
+  return typeof id === 'string' && /^(?:TEST-KA-0001|TEST-KA-[0-9A-F]{32})$/.test(id);
+}
+
+function submitPilotAudit(id, payload) {
+  const identity = Session.getActiveUser().getEmail();
+  if (!identity || identity !== Session.getEffectiveUser().getEmail()) throw new Error('Pilot owner sign-in required.');
+  if (typeof id !== 'string' || !/^TEST-KA-[0-9A-F]{32}$/.test(id) ||
+      !payload || payload.badge !== '000999001,JANE,NA.,SAMPLE,') {
+    throw new Error('Use the designated fictional pilot badge.');
+  }
+  const ss = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('PILOT_REVIEW_DATABASE_ID'));
+  saveAudit_(id, payload, ss);
+  const url = ScriptApp.getService().getUrl() + '?audit=' + encodeURIComponent(id);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sheet = ss.getSheetByName('Audits');
+    const cell = sheet.getRange('A:A').createTextFinder(id).matchEntireCell(true).findNext();
+    const status = sheet.getRange(cell.getRow(), 17);
+    if (status.getValue()) return {id, url, emailed: status.getValue() === 'Pilot review email sent'};
+    const recipients = ss.getSheetByName('Settings').getDataRange().getDisplayValues()
+      .filter(row => row[0] === 'PILOT_EMAIL_TO');
+    const recipient = recipients.length === 1 ? recipients[0][1].trim().toLowerCase() : '';
+    const requiredRecipient = PropertiesService.getScriptProperties().getProperty('PILOT_REVIEW_EMAIL_TO');
+    if (!requiredRecipient || recipient !== requiredRecipient.toLowerCase()) return {id, url, emailed: false};
+    status.setValue('Pilot review email sending');
+    SpreadsheetApp.flush();
+    try {
+      MailApp.sendEmail(recipient, '[TEST] YYC Knife Audit ready for review',
+        'Fictional audit ' + id + ' is pending verification.\n\nReview and sign:\n' + url);
+      status.setValue('Pilot review email sent');
+      SpreadsheetApp.flush();
+      return {id, url, emailed: true};
+    } catch (error) {
+      console.error('Pilot review email could not be confirmed for ' + id);
+      return {id, url, emailed: false};
+    }
+  } finally {
+    lock.releaseLock();
+  }
 }
