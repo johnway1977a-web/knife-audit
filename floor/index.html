@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Knife Audit — Audit Pilot</title><script defer src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script><style>
+*{box-sizing:border-box}body{font:16px system-ui,sans-serif;background:#f2f5f7;color:#172b38;margin:0}main{max-width:720px;margin:auto;padding:20px}section{background:white;border:1px solid #d6dfe4;border-radius:12px;padding:20px;margin:16px 0}h1{margin:8px 0}h2{font-size:20px}button{font:inherit;padding:12px 18px;border:1px solid #146078;border-radius:8px;background:#146078;color:white;margin:4px;cursor:pointer}button.secondary{background:white;color:#146078}button:disabled{opacity:.5;cursor:default}#reader{width:100%;max-width:440px;margin:12px auto}small{color:#526570}dt{color:#526570}dd{margin:0 0 10px;overflow-wrap:anywhere}.tag{font-size:12px;font-weight:bold;letter-spacing:1px;color:#526570}[hidden]{display:none!important}fieldset{border:1px solid #d6dfe4;border-radius:10px;margin:12px 0;padding:12px;min-width:0}legend{font-weight:700}.quantities,.checks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}label{display:block;font-size:14px;font-weight:600}input,select,textarea{font:inherit;width:100%;padding:10px 5px;border:1px solid #83949e;border-radius:6px;background:white;color:#172b38;margin:5px 0 10px}textarea{padding:10px}.bad{border:2px solid #b42318} .issue{color:#b42318} .checks select{font-size:14px}#preview{white-space:pre-wrap;overflow-wrap:anywhere} @media(max-width:400px){main{padding:10px}section{padding:12px}.checks label{font-size:12px}}</style></head><body><main><header><span class="tag">ENROLLED TABLET PILOT</span><h1>Monthly Knife Audit</h1><p>Employee badge identification</p></header><section id="enrolment"><h2>Tablet setup</h2><form id="enrolmentForm"><label>Floor intake URL<input id="floorEndpoint" type="url" required autocomplete="off"></label><label>Tablet enrolment key<input id="tabletKey" type="password" required autocomplete="off" minlength="64" maxlength="64"></label><button>Enrol tablet</button></form><p id="enrolmentStatus" role="status"></p></section><section id="scanPanel" hidden><h2>Scan your badge</h2><p>Start the camera and hold the badge QR code inside the viewfinder.</p><button id="start">Start camera</button><button id="sample" class="secondary">Use fictional test badge</button><button id="stop" class="secondary" disabled>Stop camera</button><div id="reader"></div><p id="status" role="status" aria-live="polite">Ready to scan.</p></section><section id="result" hidden><h2>Badge identified</h2><dl><dt>Employee name</dt><dd id="name"></dd><dt>Employee ID</dt><dd id="eid"></dd><dt>Region</dt><dd id="region"></dd></dl><button id="reset" class="secondary">Scan another badge</button><p><small>Badge format verified. Roster authentication is not connected.</small></p></section><section id="audit" hidden><h2>Monthly knife audit — 10 boxes</h2><p>Enter actual counts after inspection. Expected: one Chef (C), Bread (B) and Paring (P) knife per box.</p><p id="auditTime"></p><form id="auditForm"><div id="boxes"></div><p id="totals" aria-live="polite"></p><p id="issues" class="issue" aria-live="polite"></p><label for="comments">Auditor comments (required for any discrepancy)</label><textarea id="comments" rows="4" maxlength="2000" placeholder="Identify affected boxes, knife types and issues."></textarea><button type="submit">Submit pilot audit</button><p id="validation" role="status"></p><pre id="preview" hidden></pre></form><small>Pilot submissions are sent to the private audit system.</small></section><section><small>Use the fictional badge on this floor pilot.</small></section></main><script>
+'use strict';
+const $=id=>document.getElementById(id);
+let scanner=null,running=false,busy=false,accepted=false;
+let badge, pending, sending = false;
+const sampleBadge = '000999001,JANE,NA.,SAMPLE,';
+const enrolmentKey = 'yyc-knife-audit-floor-enrolment';
+let enrolment;
+function isEnrolment(value) {
+  return value && /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(value.endpoint) &&
+    /^[a-f0-9]{64}$/.test(value.key);
+}
+try {
+  const saved = JSON.parse(localStorage.getItem(enrolmentKey));
+  if (isEnrolment(saved)) enrolment = saved;
+} catch (error) {}
+function showEnrolment() {
+  $('enrolment').hidden = Boolean(enrolment);
+  $('scanPanel').hidden = !enrolment;
+}
+$('enrolmentForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const value = {endpoint: $('floorEndpoint').value.trim(), key: $('tabletKey').value.trim()};
+  if (!isEnrolment(value)) {
+    $('enrolmentStatus').textContent = 'Enter the intake URL and tablet key provided by your supervisor.';
+    return;
+  }
+  try {
+    localStorage.setItem(enrolmentKey, JSON.stringify(value));
+  } catch (error) {
+    $('enrolmentStatus').textContent = 'This browser cannot save tablet enrolment.';
+    return;
+  }
+  enrolment = value;
+  $('tabletKey').value = '';
+  showEnrolment();
+});
+showEnrolment();
+function parseBadge(value){const f=value.split(',').map(s=>s.trim());if(f.length===5&&f[4]==='')f.pop();if(f.length!==4||!/^\d{1,20}$/.test(f[0])||f.slice(1).some(s=>!s||s.length>100))throw Error('Invalid badge');return {id:f[0],first:f[1],region:f[2],last:f[3]}}
+function show(e){$('name').textContent=e.first+' '+e.last;$('eid').textContent=e.id;$('region').textContent=e.region;$('result').hidden=false;$('audit').hidden=false;$('status').textContent='Badge identified. Pilot only.'}
+function controls(){ $('start').disabled=busy||running;$('stop').disabled=busy||!running; }
+async function stop(){if(busy)return false;busy=true;controls();try{if(scanner&&running)await scanner.stop();running=false;if(scanner)scanner.clear();scanner=null;return true}catch(e){$('status').textContent='Could not stop camera. Reload the page.';return false}finally{busy=false;controls()}}
+async function start(){if(sending||pending||busy||running)return;accepted=false;lockAudit();$('result').hidden=true;busy=true;controls();try{if(!window.isSecureContext||typeof Html5Qrcode==='undefined')throw Error('Camera requires HTTPS and the QR library.');scanner=new Html5Qrcode('reader',{formatsToSupport:[Html5QrcodeSupportedFormats.QR_CODE],verbose:false});$('status').textContent='Requesting camera permission…';await scanner.start({facingMode:'environment'},{fps:10,qrbox:(w,h)=>{const s=Math.min(280,Math.floor(Math.min(w,h)*.8));return {width:s,height:s}}},async value=>{if(accepted||busy)return;let e;try{e=parseBadge(value)}catch{ $('status').textContent='Invalid GG employee badge. Please scan a valid GG badge.';return}accepted=true;if(await stop()){badge=value.trim();show(e);}else accepted=false},()=>{});running=true;$('status').textContent='Camera ready.'}catch(e){$('status').textContent='Camera unavailable. Check browser permissions.';if(scanner){try{scanner.clear()}catch{}}scanner=null;running=false}finally{busy=false;controls()}}
+$('start').onclick=start;$('stop').onclick=async()=>{if(await stop())$('status').textContent='Camera stopped.'};$('sample').onclick=async()=>{if(sending||pending||!(await stop()))return;lockAudit();badge=sampleBadge;show(parseBadge(badge));};
+$('reset').onclick=()=>{if(sending||pending)return;lockAudit();$('result').hidden=true;for(const id of ['name','eid','region'])$(id).textContent='';start()};document.addEventListener('visibilitychange',()=>{if(document.hidden&&running&&!busy)stop()});
+
+const form=$('auditForm');
+const boxEls=[];
+for(let i=1;i<=10;i++){
+ const f=document.createElement('fieldset');
+ f.innerHTML='<legend>Box #'+i+'</legend><label>Box status<select class="boxStatus"><option value="">Select status</option><option'+(i<10?' selected':'')+'>In service</option><option>Stored</option><option>Missing</option></select></label><div class="quantities">'+['Chef (C)','Bread (B)','Paring (P)'].map(n=>'<label>'+n+'<input type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="—" class="qty"></label>').join('')+'</div><div class="checks">'+['Knife condition','Knives clean','Box clean'].map(n=>'<label>'+n+'<select class="check"><option value="">Select</option><option>Pass</option><option>Fail</option><option>Not inspected</option></select></label>').join('')+'</div><button type="button" class="secondary allPass">Mark all three Pass</button><label>Box-specific note (if needed)<input class="note" maxlength="300" placeholder="Location / issue / reason"></label>';
+ const [chef, bread, paring] = f.querySelectorAll('.qty');
+ chef.addEventListener('input', () => {
+   if (Number(chef.value) !== 1) return;
+   for (const count of [bread, paring]) {
+     if (count.value === '') count.value = '1';
+   }
+ });
+ f.querySelector('.allPass').addEventListener('click', () => {
+   for (const check of f.querySelectorAll('.check')) check.value = 'Pass';
+   f.dispatchEvent(new Event('input', {bubbles: true}));
+ });
+ $('boxes').append(f);boxEls.push(f);
+}
+function lockAudit(){ $('boxes').inert=false;$('comments').readOnly=false;form.querySelector('button[type=submit]').disabled=false; $('audit').hidden=true;form.reset();$('preview').hidden=true;$('preview').textContent='';$('validation').textContent='';$('auditTime').textContent='';refresh();}
+function readAudit(){return boxEls.map((f,i)=>({box:i+1,status:f.querySelector('.boxStatus').value,qty:[...f.querySelectorAll('.qty')].map(e=>e.value),checks:[...f.querySelectorAll('.check')].map(e=>e.value),note:f.querySelector('.note').value.trim()}))}
+function refresh(){
+ const rows=readAudit();let problems=[],incomplete=[],tot=[0,0,0],unknown=0;
+ rows.forEach((r,i)=>{
+ const f=boxEls[i],missing=r.status==='Missing';
+ f.querySelector('.allPass').disabled = missing || !r.status || r.checks.every(value => value === 'Pass');
+ [...f.querySelectorAll('.qty')].forEach((e,j)=>{e.disabled=missing;if(missing)e.value='';e.classList.toggle('bad',!missing&&e.value!==''&&Number(e.value)!==1)});
+ [...f.querySelectorAll('.check')].forEach(e=>{e.disabled=missing;if(missing)e.value='';e.classList.toggle('bad',e.value==='Fail'||e.value==='Not inspected')});
+ if(!r.status)incomplete.push(r.box);
+ if(missing){problems.push('Box '+r.box+': missing; counts unverified');unknown++;if(!r.note)incomplete.push(r.box);return}
+ if(r.status==='Stored'){problems.push('Box '+r.box+': stored');if(!r.note)incomplete.push(r.box)}
+ r.qty.forEach((v,j)=>{if(v===''||!Number.isInteger(Number(v))||Number(v)<0||Number(v)>999){incomplete.push(r.box);return}tot[j]+=Number(v);if(Number(v)!==1)problems.push('Box '+r.box+' '+['C','B','P'][j]+': '+v)});
+ r.checks.forEach((v,j)=>{if(!v)incomplete.push(r.box);else if(v!=='Pass')problems.push('Box '+r.box+' '+['condition','knives clean','box clean'][j]+': '+v)});
+ });
+ $('totals').textContent='Recorded totals: C '+tot[0]+' · B '+tot[1]+' · P '+tot[2]+' (expected 10 each if all boxes stocked).'+(unknown?' Missing boxes: '+unknown+'; quantities unknown.':'');
+ $('issues').textContent=problems.join('; ');
+ $('comments').required=problems.length>0;
+ return {rows:readAudit(),problems,incomplete:[...new Set(incomplete)]};
+}
+form.addEventListener('input',()=>{$('validation').textContent='';$('preview').hidden=true;refresh()});
+form.addEventListener('change',refresh);
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (sending || $('audit').hidden || !enrolment) return;
+  if (!pending) {
+    const audit = refresh();
+    if (audit.incomplete.length) {
+      $('validation').textContent = 'Complete boxes: ' + audit.incomplete.join(', ');
+      return;
+    }
+    if (audit.problems.length && !$('comments').value.trim()) {
+      $('validation').textContent = 'Comments required for discrepancies.';
+      return;
+    }
+    if (badge !== sampleBadge) {
+      $('validation').textContent = 'Use the fictional test badge for this pilot.';
+      return;
+    }
+    pending = {
+      id: 'TEST-KA-' + crypto.randomUUID().replaceAll('-', '').toUpperCase(),
+      tabletKey: enrolment.key,
+      audit: {badge, rows: audit.rows, comments: $('comments').value}
+    };
+  }
+  sending = true;
+  const button = form.querySelector('button[type=submit]');
+  button.disabled = true;
+  $('validation').textContent = 'Submitting audit…';
+  try {
+    const response = await fetch(enrolment.endpoint, {
+      method: 'POST', credentials: 'omit', headers: {'Content-Type': 'text/plain;charset=UTF-8'},
+      body: JSON.stringify(pending), signal: AbortSignal.timeout(25000)
+    });
+    const result = await response.json();
+    if (result.code === 'enrolment') {
+      pending = undefined;
+      enrolment = undefined;
+      localStorage.removeItem(enrolmentKey);
+      lockAudit();
+      $('result').hidden = true;
+      $('enrolmentStatus').textContent = 'Tablet enrolment was rejected. Contact your supervisor.';
+      showEnrolment();
+      return;
+    }
+    if (!response.ok || !result.ok || result.id !== pending.id) throw new Error('Unconfirmed submission');
+    pending = undefined;
+    $('validation').textContent = result.notified ? 'Audit submitted. Supervisor notification sent.'
+      : 'Audit saved. Supervisor notification could not be confirmed. Tell your supervisor.';
+    $('boxes').inert = true;
+    $('comments').readOnly = true;
+    return;
+  } catch (error) {
+    $('boxes').inert = true;
+    $('comments').readOnly = true;
+    $('validation').textContent = 'Submission could not be confirmed. Tap Submit again to retry the same audit.';
+  } finally {
+    sending = false;
+    button.disabled = Boolean(!pending && $('boxes').inert);
+  }
+});
+refresh();
+</script></body></html>
