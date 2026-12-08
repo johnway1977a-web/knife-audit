@@ -51,3 +51,94 @@ function testValidation() {
   if(!validateAudit_(p).issue)throw new Error('Missing knife not flagged');
   Logger.log('Validation tests passed. No data saved.');
 }
+
+
+function testSaveAudit() {
+  const payload = {
+    badge: '000999001,JANE,NA.,SAMPLE,',
+    rows: Array.from({length: 10}, (_, i) => ({
+      box: i + 1, status: 'In service', qty: [1, 1, 1],
+      checks: ['Pass', 'Pass', 'Pass'], note: ''
+    })),
+    comments: ''
+  };
+  const result = saveAudit_('TEST-KA-0001', payload);
+  Logger.log(result + ': TEST-KA-0001. Verified one pending row, original timestamp, and all 30 knives.');
+}
+
+function saveAudit_(auditId, payload) {
+  testDatabase();
+  if (!/^[A-Z0-9-]{1,64}$/.test(auditId)) throw new Error('Invalid audit ID');
+  const audit = validateAudit_(payload);
+  const [employeeId, firstName, region, lastName] = audit.badge;
+  const details = JSON.stringify(audit.rows);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Audits');
+    const records = sheet.getLastRow() > 1
+      ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1) : null;
+    const find = () => records && records.createTextFinder(auditId).matchEntireCell(true).findAll();
+    const matches = find() || [];
+    if (matches.length > 1) throw new Error('Duplicate audit IDs already exist');
+    const row = matches.length ? matches[0].getRow() : sheet.getLastRow() + 1;
+    const data = sheet.getRange(row, 1, 1, 9);
+    const submitted = new Date().toISOString();
+    const month = Utilities.formatDate(new Date(submitted), 'America/Edmonton', 'yyyy-MM');
+    const fields = [employeeId, firstName + ' ' + lastName, region];
+    if (!matches.length) {
+      sheet.getRange(row, 1, 1, 9).setNumberFormat('@');
+      const literal = value => value ? "'" + value : '';
+      data.setValues([[auditId, submitted, month, ...fields.map(literal),
+        'Pending verification', literal(audit.comments), details]]);
+      SpreadsheetApp.flush();
+    }
+    const saved = data.getDisplayValues()[0];
+    if (saved[0] !== auditId || !Number.isFinite(Date.parse(saved[1])) ||
+        saved[2] !== Utilities.formatDate(new Date(saved[1]), 'America/Edmonton', 'yyyy-MM') ||
+        saved[3] !== fields[0] || saved[4] !== fields[1] || saved[5] !== fields[2] ||
+        saved[6] !== 'Pending verification' || saved[7] !== audit.comments || saved[8] !== details) {
+      throw new Error('Saved audit differs from the expected pending record');
+    }
+    return matches.length ? 'Duplicate prevented' : 'Saved';
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function testAuditEmail() {
+  testDatabase();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const settings = ss.getSheetByName('Settings').getDataRange().getDisplayValues();
+    const recipients = settings.filter(row => row[0] === 'PILOT_EMAIL_TO');
+    const recipient = recipients.length === 1 ? recipients[0][1].trim() : '';
+    if (!/^[^\s,;@]+@[^\s,;@]+\.[^\s,;@]+$/.test(recipient)) {
+      throw new Error('Configure a single pilot email recipient in Settings');
+    }
+    const sheet = ss.getSheetByName('Audits');
+    const id = 'TEST-KA-0001';
+    const matches = sheet.getRange('A:A').createTextFinder(id).matchEntireCell(true).findAll();
+    if (matches.length !== 1 || sheet.getRange(matches[0].getRow(), 7).getValue() !== 'Pending verification') {
+      throw new Error('One pending fictional audit is required');
+    }
+    const status = sheet.getRange(matches[0].getRow(), 17);
+    if (status.getValue() === 'Pilot email sent') {
+      Logger.log('Pilot email already sent for ' + id);
+      return;
+    }
+    if (status.getValue()) throw new Error('Review the existing email status before retrying');
+    if (MailApp.getRemainingDailyQuota() < 1) throw new Error('Mail quota unavailable');
+    status.setValue('Pilot email sending');
+    SpreadsheetApp.flush();
+    MailApp.sendEmail(recipient, '[TEST] YYC Knife Audit ' + id,
+      'This is a delivery test for fictional audit ' + id + '. The audit is pending verification. No action is required.');
+    status.setValue('Pilot email sent');
+    SpreadsheetApp.flush();
+    Logger.log('Pilot email sent for ' + id);
+  } finally {
+    lock.releaseLock();
+  }
+}
