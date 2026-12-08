@@ -84,7 +84,7 @@ function saveAudit_(auditId, payload) {
     const row = matches.length ? matches[0].getRow() : sheet.getLastRow() + 1;
     const data = sheet.getRange(row, 1, 1, 9);
     const submitted = new Date().toISOString();
-    const month = Utilities.formatDate(new Date(submitted), 'America/Edmonton', 'yyyy-MM');
+    const month = formatAlbertaAuditTime_(new Date(submitted), 'yyyy-MM');
     const fields = [employeeId, firstName + ' ' + lastName, region];
     if (!matches.length) {
       sheet.getRange(row, 1, 1, 9).setNumberFormat('@');
@@ -95,7 +95,7 @@ function saveAudit_(auditId, payload) {
     }
     const saved = data.getDisplayValues()[0];
     if (saved[0] !== auditId || !Number.isFinite(Date.parse(saved[1])) ||
-        saved[2] !== Utilities.formatDate(new Date(saved[1]), 'America/Edmonton', 'yyyy-MM') ||
+        saved[2] !== formatAlbertaAuditTime_(new Date(saved[1]), 'yyyy-MM') ||
         saved[3] !== fields[0] || saved[4] !== fields[1] || saved[5] !== fields[2] ||
         saved[6] !== 'Pending verification' || saved[7] !== audit.comments || saved[8] !== details) {
       throw new Error('Saved audit differs from the expected pending record');
@@ -141,4 +141,21 @@ function testAuditEmail() {
   } finally {
     lock.releaseLock();
   }
+}
+
+function formatAlbertaAuditTime_(instant, pattern) {
+  // Alberta Time is UTC-06:00 year-round from November 1, 2026.
+  const transition = Date.UTC(2026, 10, 1, 8);
+  if (instant.getTime() < transition) {
+    return Utilities.formatDate(instant, 'America/Edmonton', pattern);
+  }
+  const localClock = new Date(instant.getTime() - 6 * 60 * 60 * 1000);
+  return Utilities.formatDate(localClock, 'GMT', pattern);
+}
+
+function auditTimestampLabel_(instant) {
+  if (instant.getTime() < Date.UTC(2026, 10, 1, 8)) {
+    return Utilities.formatDate(instant, 'America/Edmonton', 'yyyy-MM-dd HH:mm z');
+  }
+  return formatAlbertaAuditTime_(instant, 'yyyy-MM-dd HH:mm') + ' ABT';
 }
