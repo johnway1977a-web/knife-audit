@@ -2,7 +2,9 @@
 // Install in the private database via Extensions > Apps Script.
 // Do not expose employee data through a public web app.
 function testDatabase() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  return checkPilotDatabase_(SpreadsheetApp.getActiveSpreadsheet());
+}
+function checkPilotDatabase_(ss) {
   if (!ss) throw new Error('Run from the script bound to the audit spreadsheet.');
   const required = {Audits:17, Verifiers:4, Settings:3};
   Object.keys(required).forEach(function(name) {
@@ -66,8 +68,8 @@ function testSaveAudit() {
   Logger.log(result + ': TEST-KA-0001. Verified one pending row, original timestamp, and all 30 knives.');
 }
 
-function saveAudit_(auditId, payload) {
-  testDatabase();
+function saveAudit_(auditId, payload, ss = SpreadsheetApp.getActiveSpreadsheet()) {
+  checkPilotDatabase_(ss);
   if (!/^[A-Z0-9-]{1,64}$/.test(auditId)) throw new Error('Invalid audit ID');
   const audit = validateAudit_(payload);
   const [employeeId, firstName, region, lastName] = audit.badge;
@@ -75,7 +77,7 @@ function saveAudit_(auditId, payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Audits');
+    const sheet = ss.getSheetByName('Audits');
     const records = sheet.getLastRow() > 1
       ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1) : null;
     const find = () => records && records.createTextFinder(auditId).matchEntireCell(true).findAll();
