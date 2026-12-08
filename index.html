@@ -15,7 +15,18 @@ const form=$('auditForm');
 const boxEls=[];
 for(let i=1;i<=10;i++){
  const f=document.createElement('fieldset');
- f.innerHTML='<legend>Box #'+i+'</legend><label>Box status<select class="boxStatus"><option value="">Select status</option><option>In service</option><option>Stored</option><option>Missing</option></select></label><div class="quantities">'+['Chef (C)','Bread (B)','Paring (P)'].map(n=>'<label>'+n+'<input type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="—" class="qty"></label>').join('')+'</div><div class="checks">'+['Knife condition','Knives clean','Box clean'].map(n=>'<label>'+n+'<select class="check"><option value="">Select</option><option>Pass</option><option>Fail</option><option>Not inspected</option></select></label>').join('')+'</div><label>Box-specific note (if needed)<input class="note" maxlength="300" placeholder="Location / issue / reason"></label>';
+ f.innerHTML='<legend>Box #'+i+'</legend><label>Box status<select class="boxStatus"><option value="">Select status</option><option'+(i<10?' selected':'')+'>In service</option><option>Stored</option><option>Missing</option></select></label><div class="quantities">'+['Chef (C)','Bread (B)','Paring (P)'].map(n=>'<label>'+n+'<input type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="—" class="qty"></label>').join('')+'</div><div class="checks">'+['Knife condition','Knives clean','Box clean'].map(n=>'<label>'+n+'<select class="check"><option value="">Select</option><option>Pass</option><option>Fail</option><option>Not inspected</option></select></label>').join('')+'</div><button type="button" class="secondary allPass">Mark all three Pass</button><label>Box-specific note (if needed)<input class="note" maxlength="300" placeholder="Location / issue / reason"></label>';
+ const [chef, bread, paring] = f.querySelectorAll('.qty');
+ chef.addEventListener('input', () => {
+   if (Number(chef.value) !== 1) return;
+   for (const count of [bread, paring]) {
+     if (count.value === '') count.value = '1';
+   }
+ });
+ f.querySelector('.allPass').addEventListener('click', () => {
+   for (const check of f.querySelectorAll('.check')) check.value = 'Pass';
+   f.dispatchEvent(new Event('input', {bubbles: true}));
+ });
  $('boxes').append(f);boxEls.push(f);
 }
 function lockAudit(){ $('audit').hidden=true;form.reset();$('preview').hidden=true;$('preview').textContent='';$('validation').textContent='';$('auditTime').textContent='';refresh();}
@@ -24,6 +35,7 @@ function refresh(){
  const rows=readAudit();let problems=[],incomplete=[],tot=[0,0,0],unknown=0;
  rows.forEach((r,i)=>{
  const f=boxEls[i],missing=r.status==='Missing';
+ f.querySelector('.allPass').disabled = missing || !r.status || r.checks.every(value => value === 'Pass');
  [...f.querySelectorAll('.qty')].forEach((e,j)=>{e.disabled=missing;if(missing)e.value='';e.classList.toggle('bad',!missing&&e.value!==''&&Number(e.value)!==1)});
  [...f.querySelectorAll('.check')].forEach(e=>{e.disabled=missing;if(missing)e.value='';e.classList.toggle('bad',e.value==='Fail'||e.value==='Not inspected')});
  if(!r.status)incomplete.push(r.box);
