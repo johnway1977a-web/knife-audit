@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YYC Knife Audit Review</title>
+<style>
+body{font:16px system-ui,sans-serif;color:#172539;background:#f3f6fa;margin:0}
+main{max-width:900px;margin:auto;padding:24px}
+section{background:white;border:1px solid #ced9e6;border-radius:12px;padding:18px;margin-block:16px}
+table{border-collapse:collapse;width:100%;font-size:.9rem} th,td{padding:8px;text-align:left;border-bottom:1px solid #dbe3ed}
+.scroll{overflow:auto}
+canvas{display:block;width:100%;height:180px;border:1px solid #566880;border-radius:6px;touch-action:none}
+button{margin-top:12px;padding:10px 16px;font:inherit}
+</style>
+</head>
+<body>
+<main>
+<h1>YYC Knife Audit Review</h1>
+<p id="status" role="status">Loading audit…</p>
+<div id="review" hidden>
+<section aria-labelledby="audit-id">
+<h2 id="audit-id"></h2>
+<p id="details"></p>
+<p id="comments"></p>
+<div class="scroll"><table>
+<thead><tr><th>Box</th><th>Status</th><th>C</th><th>B</th><th>P</th><th>Knife condition</th><th>Knives clean</th><th>Box clean</th><th>Notes</th></tr></thead>
+<tbody id="boxes"></tbody>
+</table></div>
+</section>
+<section aria-labelledby="sign-heading">
+<h2 id="sign-heading">Verifier signature preview</h2>
+<p id="instructions">Use your finger, stylus or mouse to sign. The preview lets you practise before sign-off is enabled.</p>
+<canvas id="signature" width="900" height="240" aria-label="Signature pad" aria-describedby="instructions"></canvas>
+<button id="clear" type="button" disabled>Clear signature</button>
+<p id="signature-status" role="status"></p>
+</section>
+</div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+function showAudit(audit) {
+  byId('audit-id').textContent = audit.id;
+  byId('details').textContent = audit.auditor + ' · ' + audit.submitted + ' · ' + audit.status;
+  byId('comments').textContent = audit.comments ? 'Auditor comments: ' + audit.comments : 'No auditor comments';
+  for (const box of audit.boxes) {
+    const row = byId('boxes').insertRow();
+    for (const value of [box.box, box.status, ...box.qty, ...box.checks, box.note]) {
+      row.insertCell().textContent = value ?? '—';
+    }
+  }
+  byId('status').textContent = '';
+  byId('review').hidden = false;
+}
+const pad = byId('signature');
+const context = pad.getContext('2d');
+context.strokeStyle = '#172539';
+context.lineWidth = 3;
+context.lineCap = 'round';
+context.lineJoin = 'round';
+let pointer = null;
+let previous = null;
+function position(event) {
+  const bounds = pad.getBoundingClientRect();
+  return [(event.clientX - bounds.left) * pad.width / bounds.width,
+    (event.clientY - bounds.top) * pad.height / bounds.height];
+}
+pad.addEventListener('pointerdown', event => {
+  if (pointer !== null || event.button !== 0) return;
+  pointer = event.pointerId;
+  previous = position(event);
+  pad.setPointerCapture(pointer);
+});
+pad.addEventListener('pointermove', event => {
+  if (event.pointerId !== pointer) return;
+  const next = position(event);
+  if (next[0] === previous[0] && next[1] === previous[1]) return;
+  context.beginPath();
+  context.moveTo(...previous);
+  context.lineTo(...next);
+  context.stroke();
+  previous = next;
+  if (byId('clear').disabled) {
+    byId('clear').disabled = false;
+    byId('signature-status').textContent = 'Signature drawn.';
+  }
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  pad.addEventListener(type, event => {
+    if (event.pointerId === pointer) pointer = null;
+  });
+}
+byId('clear').addEventListener('click', () => {
+  context.clearRect(0, 0, pad.width, pad.height);
+  byId('clear').disabled = true;
+  byId('signature-status').textContent = 'Signature cleared.';
+});
+google.script.url.getLocation(location => {
+  google.script.run.withSuccessHandler(showAudit)
+    .withFailureHandler(() => { byId('status').textContent = 'This audit is unavailable for your account.'; })
+    .getPilotReviewAudit(location.parameter.audit || '');
+});
+</script>
+</body>
+</html>
