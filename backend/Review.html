@@ -29,17 +29,22 @@ button{margin-top:12px;padding:10px 16px;font:inherit}
 </table></div>
 </section>
 <section aria-labelledby="sign-heading">
-<h2 id="sign-heading">Verifier signature preview</h2>
-<p id="instructions">Use your finger, stylus or mouse to sign. The preview lets you practise before sign-off is enabled.</p>
+<h2 id="sign-heading">Verifier signature</h2>
+<p id="instructions">Use your finger, stylus or mouse to sign. Complete the audit when your signature is ready.</p>
 <canvas id="signature" width="900" height="240" aria-label="Signature pad" aria-describedby="instructions"></canvas>
 <button id="clear" type="button" disabled>Clear signature</button>
+<button id="complete" type="button" disabled>Complete audit and create PDF</button>
 <p id="signature-status" role="status"></p>
+<p><a id="pdf" hidden target="_blank" rel="noopener">Open completed PDF</a></p>
 </section>
 </div>
 </main>
 <script>
 const byId = id => document.getElementById(id);
+let auditId;
+let submitting = false;
 function showAudit(audit) {
+  auditId = audit.id;
   byId('audit-id').textContent = audit.id;
   byId('details').textContent = audit.auditor + ' · ' + audit.submitted + ' · ' + audit.status;
   byId('comments').textContent = audit.comments ? 'Auditor comments: ' + audit.comments : 'No auditor comments';
@@ -66,7 +71,7 @@ function position(event) {
     (event.clientY - bounds.top) * pad.height / bounds.height];
 }
 pad.addEventListener('pointerdown', event => {
-  if (pointer !== null || event.button !== 0) return;
+  if (submitting || pointer !== null || event.button !== 0) return;
   pointer = event.pointerId;
   previous = position(event);
   pad.setPointerCapture(pointer);
@@ -82,6 +87,7 @@ pad.addEventListener('pointermove', event => {
   previous = next;
   if (byId('clear').disabled) {
     byId('clear').disabled = false;
+    byId('complete').disabled = false;
     byId('signature-status').textContent = 'Signature drawn.';
   }
 });
@@ -93,7 +99,25 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
 byId('clear').addEventListener('click', () => {
   context.clearRect(0, 0, pad.width, pad.height);
   byId('clear').disabled = true;
+  byId('complete').disabled = true;
   byId('signature-status').textContent = 'Signature cleared.';
+});
+byId('complete').addEventListener('click', () => {
+  if (submitting || pointer !== null || byId('complete').disabled) return;
+  submitting = true;
+  byId('complete').disabled = true;
+  byId('clear').disabled = true;
+  byId('signature-status').textContent = 'Completing audit…';
+  google.script.run.withSuccessHandler(result => {
+    byId('pdf').href = result.pdfUrl;
+    byId('pdf').hidden = false;
+    byId('signature-status').textContent = 'Audit completed and PDF filed.';
+  }).withFailureHandler(() => {
+    submitting = false;
+    byId('complete').disabled = false;
+    byId('clear').disabled = false;
+    byId('signature-status').textContent = 'Completion could not be confirmed. Try again.';
+  }).completePilotAudit(auditId, pad.toDataURL('image/png'));
 });
 google.script.url.getLocation(location => {
   google.script.run.withSuccessHandler(showAudit)
