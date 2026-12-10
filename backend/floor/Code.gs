@@ -7,8 +7,8 @@ function doPost(event) {
     const properties = PropertiesService.getScriptProperties();
     if (!enrolled_(request.tabletKey, properties)) return reply_({ok: false, code: 'enrolment'});
     if (typeof request.id !== 'string' || !/^TEST-KA-[0-9A-F]{32}$/.test(request.id) ||
-        !request.audit || request.audit.badge !== '000999001,JANE,NA.,SAMPLE,') {
-      return reply_({ok: false, code: 'fictional_badge'});
+        !request.audit || typeof request.audit.badge !== 'string') {
+      return reply_({ok: false, code: 'invalid'});
     }
     const database = properties.getProperty('FLOOR_DATABASE_ID');
     const reviewUrl = properties.getProperty('FLOOR_PRIVATE_REVIEW_URL');
@@ -55,7 +55,7 @@ function notifyFloorReview_(ss, id, recipient, url) {
     SpreadsheetApp.flush();
     try {
       MailApp.sendEmail(recipient, '[TEST] YYC floor audit ready for review',
-        'Fictional audit ' + id + ' is pending verification.\n\nReview and sign:\n' + url + '?audit=' + encodeURIComponent(id));
+        'Floor audit ' + id + ' is pending verification.\n\nReview and sign:\n' + url + '?audit=' + encodeURIComponent(id));
       status.setValue('Pilot review email sent');
       SpreadsheetApp.flush();
       return true;
