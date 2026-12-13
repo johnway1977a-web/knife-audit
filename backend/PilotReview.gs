@@ -105,7 +105,7 @@ function buildPilotPdf_(audit, verifier, signedAt, signature) {
   const escape = value => String(value ?? '—').replace(/[&<>"']/g,
     char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[char]);
   const rows = audit.boxes.map(box => '<tr>' +
-    [box.box, box.status, ...box.qty, ...box.checks, box.note].map(value =>
+    [box.box, box.status, ...box.qty, ...box.checks, box.atp ?? '—', box.note].map(value =>
       '<td>' + escape(value) + '</td>').join('') + '</tr>').join('');
   const date = auditTimestampLabel_(signedAt);
   const markup = '<html><head><meta charset="utf-8"><style>@page{size:letter;margin:36pt}' +
@@ -114,7 +114,7 @@ function buildPilotPdf_(audit, verifier, signedAt, signature) {
     '<body><h1>YYC Knife Audit — Pilot</h1><p>Audit ' + escape(audit.id) + '</p><p>Auditor: ' +
     escape(audit.auditor) + ' · Submitted: ' + escape(audit.submitted) +
     '</p><table><thead><tr><th>Box</th><th>Status</th><th>C</th><th>B</th><th>P</th>' +
-    '<th>Knife condition</th><th>Knives clean</th><th>Box clean</th><th>Notes</th></tr></thead><tbody>' +
+    '<th>Knife condition</th><th>Knives clean</th><th>Box clean</th><th>Monthly ATP</th><th>Notes</th></tr></thead><tbody>' +
     rows + '</tbody></table><p>Auditor comments: ' + escape(audit.comments || 'None') + '</p>' +
     '<p>Approved by ' + escape(verifier.name) + ' · ' + escape(date) + '</p>' +
     '<img alt="Verifier signature" src="' + signature + '"></body></html>';
