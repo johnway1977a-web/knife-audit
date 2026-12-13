@@ -50,7 +50,7 @@ const form=$('auditForm');
 const boxEls=[];
 for(let i=1;i<=10;i++){
  const f=document.createElement('fieldset');
- f.innerHTML='<legend>Box #'+i+'</legend><label>Box status<select class="boxStatus"><option value="">Select status</option><option'+(i<10?' selected':'')+'>In service</option><option>Stored</option><option>Missing</option></select></label><div class="quantities">'+['Chef (C)','Bread (B)','Paring (P)'].map(n=>'<label>'+n+'<input type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="—" class="qty"></label>').join('')+'</div><div class="checks">'+['Knife condition','Knives clean','Box clean'].map(n=>'<label>'+n+'<select class="check"><option value="">Select</option><option>Pass</option><option>Fail</option><option>Not inspected</option></select></label>').join('')+'</div><button type="button" class="secondary allPass">Mark all three Pass</button><label>Monthly ATP swab<select class="atp"><option value="">Select ATP result</option><option>Pass</option><option>Fail</option><option>Not inspected</option></select></label><small>Choose Pass only if every knife was swabbed and passed. For Fail or Not inspected, explain in the box note.</small><label>Box-specific note (if needed)<input class="note" maxlength="300" placeholder="Location / issue / reason"></label>';
+ f.innerHTML='<legend>Box #'+i+'</legend><label>Box status<select class="boxStatus"><option value="">Select status</option><option'+(i<10?' selected':'')+'>In service</option><option>Stored</option><option>Missing</option></select></label><div class="quantities">'+['Chef (C)','Bread (B)','Paring (P)'].map(n=>'<label>'+n+'<input type="number" inputmode="numeric" min="0" max="999" step="1" value="1" class="qty"></label>').join('')+'</div><div class="checks">'+['Knife condition','Knives clean','Box clean'].map(n=>'<label>'+n+'<select class="check"><option value="">Select</option><option>Pass</option><option>Fail</option><option>Not inspected</option></select></label>').join('')+'</div><button type="button" class="secondary allPass">Mark all three Pass</button><label>Monthly ATP swab<select class="atp"><option value="">Select ATP result</option><option>Pass</option><option>Fail</option><option>Not inspected</option></select></label><small>Choose Pass only if every knife was swabbed and passed. For Fail, explain in the box note.</small><label>Box-specific note (if needed)<input class="note" maxlength="300" placeholder="Location / issue / reason"></label>';
  const [chef, bread, paring] = f.querySelectorAll('.qty');
  chef.addEventListener('input', () => {
    if (Number(chef.value) !== 1) return;
@@ -65,7 +65,7 @@ for(let i=1;i<=10;i++){
  $('boxes').append(f);boxEls.push(f);
 }
 function lockAudit(){ $('boxes').inert=false;$('comments').readOnly=false;form.querySelector('button[type=submit]').disabled=false; $('audit').hidden=true;form.reset();$('preview').hidden=true;$('preview').textContent='';$('validation').textContent='';$('auditTime').textContent='';refresh();}
-function readAudit(){return boxEls.map((f,i)=>({box:i+1,status:f.querySelector('.boxStatus').value,qty:[...f.querySelectorAll('.qty')].map(e=>e.value),checks:[...f.querySelectorAll('.check')].map(e=>e.value),atp:f.querySelector('.boxStatus').value==='Missing'?'Not inspected':f.querySelector('.atp').disabled?'':f.querySelector('.atp').value,note:f.querySelector('.note').value.trim()}))}
+function readAudit(){return boxEls.map((f,i)=>({box:i+1,status:f.querySelector('.boxStatus').value,qty:[...f.querySelectorAll('.qty')].map(e=>f.querySelector('.boxStatus').value!=='Missing'&&e.disabled?e.defaultValue:e.value),checks:[...f.querySelectorAll('.check')].map(e=>e.value),atp:f.querySelector('.boxStatus').value==='Missing'?'Not inspected':f.querySelector('.atp').disabled?'':f.querySelector('.atp').value,note:f.querySelector('.note').value.trim()}))}
 function refresh(){
  const rows=readAudit();let problems=[],incomplete=[],tot=[0,0,0],unknown=0;
  rows.forEach((r,i)=>{
@@ -74,16 +74,16 @@ function refresh(){
  if(!missing&&atp.disabled)atp.value='';
  atp.disabled=missing;
  if(missing)atp.value='Not inspected';
- atp.classList.toggle('bad',!missing&&r.atp!==''&&r.atp!=='Pass');
+ atp.classList.toggle('bad',!missing&&r.atp==='Fail');
  f.querySelector('.allPass').disabled = missing || !r.status || r.checks.every(value => value === 'Pass');
- [...f.querySelectorAll('.qty')].forEach((e,j)=>{e.disabled=missing;if(missing)e.value='';e.classList.toggle('bad',!missing&&e.value!==''&&Number(e.value)!==1)});
+ [...f.querySelectorAll('.qty')].forEach((e,j)=>{if(!missing&&e.disabled)e.value=e.defaultValue;e.disabled=missing;if(missing)e.value='';e.classList.toggle('bad',!missing&&e.value!==''&&Number(e.value)!==1)});
  [...f.querySelectorAll('.check')].forEach(e=>{e.disabled=missing;if(missing)e.value='';e.classList.toggle('bad',e.value==='Fail'||e.value==='Not inspected')});
  if(!r.status)incomplete.push(r.box);
  if(missing){problems.push('Box '+r.box+': missing; counts unverified');unknown++;if(!r.note)incomplete.push(r.box);return}
  if(r.status==='Stored'){problems.push('Box '+r.box+': stored');if(!r.note)incomplete.push(r.box)}
  r.qty.forEach((v,j)=>{if(v===''||!Number.isInteger(Number(v))||Number(v)<0||Number(v)>999){incomplete.push(r.box);return}tot[j]+=Number(v);if(Number(v)!==1)problems.push('Box '+r.box+' '+['C','B','P'][j]+': '+v)});
  if(!r.atp)incomplete.push(r.box);
- if(r.atp&&r.atp!=='Pass'){
+ if(r.atp==='Fail'){
    problems.push('Box '+r.box+' ATP: '+r.atp);
    if(!r.note)incomplete.push(r.box);
  }
