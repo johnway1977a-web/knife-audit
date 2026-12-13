@@ -105,7 +105,7 @@ function validateAudit_(p) {
     if(r.checks.some(v=>!['Pass','Fail','Not inspected'].includes(v)))throw new Error('Incomplete inspection for box '+r.box);
     if(r.checks.some(v=>v!=='Pass'))issue=true;
     if(!['Pass','Fail','Not inspected'].includes(r.atp))throw new Error('Box '+r.box+' requires an ATP result');
-    if(r.atp!=='Pass'){
+    if(r.atp==='Fail'){
       issue=true;
       if(!note)throw new Error('Box '+r.box+' requires an ATP exception note');
     }
