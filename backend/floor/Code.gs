@@ -98,13 +98,18 @@ function validateAudit_(p) {
     const note=String(r.note||'').trim();
     if(note.length>300)throw new Error('Box note too long');
     if(r.status!=='In service'){issue=true;if(!note)throw new Error('Box '+r.box+' requires a note');}
-    if(r.status==='Missing')return {box:r.box,status:r.status,qty:[null,null,null],checks:[null,null,null],note:note};
+    if(r.status==='Missing')return {box:r.box,status:r.status,qty:[null,null,null],checks:[null,null,null],atp:'Not inspected',note:note};
     if(!Array.isArray(r.qty)||r.qty.length!==3||!Array.isArray(r.checks)||r.checks.length!==3)throw new Error('Incomplete box '+r.box);
     const qty=r.qty.map(v=>{if((typeof v!=='string'&&typeof v!=='number')||String(v).trim()===''||!/^\d+$/.test(String(v))||!Number.isInteger(Number(v))||Number(v)<0||Number(v)>999)throw new Error('Invalid quantity in box '+r.box);return Number(v)});
     if(qty.some(v=>v!==1))issue=true;
     if(r.checks.some(v=>!['Pass','Fail','Not inspected'].includes(v)))throw new Error('Incomplete inspection for box '+r.box);
     if(r.checks.some(v=>v!=='Pass'))issue=true;
-    return {box:r.box,status:r.status,qty:qty,checks:r.checks.slice(),note:note};
+    if(!['Pass','Fail','Not inspected'].includes(r.atp))throw new Error('Box '+r.box+' requires an ATP result');
+    if(r.atp!=='Pass'){
+      issue=true;
+      if(!note)throw new Error('Box '+r.box+' requires an ATP exception note');
+    }
+    return {box:r.box,status:r.status,qty:qty,checks:r.checks.slice(),atp:r.atp,note:note};
   }).sort((a,b)=>a.box-b.box);
   const comments=String(p.comments||'').trim();
   if(comments.length>2000||(issue&&!comments))throw new Error('Discrepancies require comments (max 2000 characters)');
