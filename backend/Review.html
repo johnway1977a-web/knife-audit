@@ -24,7 +24,7 @@ button{margin-top:12px;padding:10px 16px;font:inherit}
 <p id="details"></p>
 <p id="comments"></p>
 <div class="scroll"><table>
-<thead><tr><th>Box</th><th>Status</th><th>C</th><th>B</th><th>P</th><th>Knife condition</th><th>Knives clean</th><th>Box clean</th><th>Notes</th></tr></thead>
+<thead><tr><th>Box</th><th>Status</th><th>C</th><th>B</th><th>P</th><th>Knife condition</th><th>Knives clean</th><th>Box clean</th><th>Monthly ATP</th><th>Notes</th></tr></thead>
 <tbody id="boxes"></tbody>
 </table></div>
 </section>
@@ -50,7 +50,7 @@ function showAudit(audit) {
   byId('comments').textContent = audit.comments ? 'Auditor comments: ' + audit.comments : 'No auditor comments';
   for (const box of audit.boxes) {
     const row = byId('boxes').insertRow();
-    for (const value of [box.box, box.status, ...box.qty, ...box.checks, box.note]) {
+    for (const value of [box.box, box.status, ...box.qty, ...box.checks, box.atp ?? '—', box.note]) {
       row.insertCell().textContent = value ?? '—';
     }
   }
